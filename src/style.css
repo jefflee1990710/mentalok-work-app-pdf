@@ -1,0 +1,38 @@
+body { margin:0; background:var(--mentalok-background); color:var(--mentalok-text); font:14px var(--mentalok-font-family) }
+main { display:flex; flex-direction:column; height:100dvh }
+header,nav { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--mentalok-border) }
+header span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mentalok-text-muted) }
+nav { flex-wrap:wrap; justify-content:center; font-variant-numeric:tabular-nums }
+button,input { font:inherit; color:inherit; border-radius:7px; border:1px solid var(--mentalok-border); background:var(--mentalok-background); padding:6px 10px }
+header {flex-wrap:wrap;background:var(--mentalok-surface)}
+header span {min-width:8ch}
+nav {justify-content:flex-start;gap:6px;padding:6px 12px;overflow:auto;max-height:32vh;flex-shrink:0}
+button,input {box-sizing:border-box;min-height:30px;font-size:13px;padding:5px 9px}
+nav button {min-width:30px}
+input {width:calc(5ch + 20px)}
+:is(button,input):focus-visible {outline:2px solid var(--mentalok-focus-ring);outline-offset:1px}
+@media(max-width:540px){header,nav {padding:6px 8px;gap:4px} .workspace section {padding:10px} nav button {padding-inline:6px}}
+button:not(:disabled) { cursor:pointer }
+button:disabled { opacity:.45 }
+button:hover:enabled { background:var(--mentalok-hover) }
+button.primary,button.primary:hover:enabled { background:var(--mentalok-accent); color:var(--mentalok-accent-foreground); border-color:transparent }
+section { flex:1; overflow:auto; padding:24px; background:var(--mentalok-surface) }
+canvas { display:block; margin:auto; box-shadow:var(--mentalok-shadow-medium); background:white }
+.welcome { margin:20vh auto; text-align:center }
+.workspace { display:flex; flex:1; min-height:0 }
+article { position:relative; width:max-content; margin:auto }
+mark { position:absolute; pointer-events:none; background:#ffda286e; mix-blend-mode:multiply }
+.note { width:12ch }
+button[aria-pressed=true],button[aria-current=true] { background:var(--mentalok-accent-soft); color:var(--mentalok-accent) }
+aside { flex:0 0 min(190px,36vw); padding:8px; overflow:auto; border-right:1px solid var(--mentalok-border); display:flex; flex-direction:column; gap:8px; overflow-wrap:anywhere }
+aside>div:first-child { display:flex; align-items:center; justify-content:space-between; gap:4px }
+aside button { overflow-wrap:anywhere; flex-shrink:0 }
+.entry { border-bottom:1px solid var(--mentalok-border); padding-bottom:10px }
+.entry p { text-align:start; white-space:pre-wrap }
+.thumb canvas { max-width:100%; margin-bottom:5px }
+/* PDF.js text-run variables; keep the rendered canvas visible underneath. */
+.textLayer { position:absolute; inset:0; overflow:clip; line-height:1; transform-origin:0 0; text-size-adjust:none; --min-font-size:1; --text-scale-factor:calc(var(--total-scale-factor) * var(--min-font-size)) }
+.textLayer :is(span,br) { color:transparent; position:absolute; white-space:pre; cursor:text; transform-origin:0 0; font-size:calc(var(--text-scale-factor) * var(--font-height,0px)); transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(calc(1 / var(--min-font-size))) }
+.textLayer ::selection { background:#407af655; color:transparent }
+b { font-size:22px }
+p { color:var(--mentalok-text-muted); text-align:center }
