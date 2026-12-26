@@ -1,5 +1,5 @@
 {
-  "sdkVersion":2,"id":"mentalok.workpdf","name":"WorkPDF","version":"0.1.0",
+  "sdkVersion":2,"id":"mentalok.workpdf","name":"WorkPDF","version":"0.1.1",
   "runtime":{"type":"web","entry":"dist/index.html"},
   "icon":"dist/icon.png",
   "permissions":["files","system","workflow","agent.tools"],
