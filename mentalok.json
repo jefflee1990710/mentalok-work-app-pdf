@@ -1,8 +1,8 @@
 {
-  "sdkVersion":2,"id":"mentalok.workpdf","name":"WorkPDF","version":"0.1.1",
+  "sdkVersion":2,"id":"mentalok.workpdf","name":"WorkPDF","version":"0.1.2",
   "runtime":{"type":"web","entry":"dist/index.html"},
   "icon":"dist/icon.png",
-  "permissions":["files","system","workflow","agent.tools"],
+  "permissions":["files","system","workflow","agent.tools", "agent.draft", "agent.message", "agent.request"],
   "fileAssociations":[{"extensions":[".pdf"],"actions":["open"]}],
   "tools":[
     {"name":"pdf_state","description":"Send empty input (not {}) to read the active PDF token, name, page and page count. Use this token in all JSON calls. Refresh on document change."},

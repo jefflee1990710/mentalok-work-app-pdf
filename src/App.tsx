@@ -1,4 +1,5 @@
 'use client';
+import {agentActions} from '@mentalok.io/app-sdk/agent';
 /** @module workpdf/app */
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {files,type FileHandle} from '@mentalok.io/app-sdk/files';
@@ -72,6 +73,19 @@ export function App() {
     if (!file) return;
     try {await open(file);} finally {await files.close(file);}
   }
+  async function share(from:number,to:number,selected=false){
+    if(!view||!Number.isInteger(from)||!Number.isInteger(to)||from<1||to>view.pages||to<from)return setStatus(t.error);
+    const selection=selected?view.selection():null;
+    let text=selection?.text??'';
+    if(!selection)for(let n=from;n<=to;n++){
+      const content=await view.text(n);
+      if(content.trim())text+=`[p. ${n}]\n${content}\n`;
+      if(view!==active.current)return;
+      if(text.length>65536)break;
+    }
+    agentActions({context:[{type:'selection',title:view.name,range:selection?`p. ${selection.page}`:`pp. ${from}–${to}`,text}],
+      actions:['Summarize and cite page numbers','Explain this passage','Translate','Extract a table','Review contract clauses and flag risks','Compare with other supplied documents','Prepare a WorkDoc report','Prepare a WorkSheets data table']});
+  }
   async function save(){
     if (!view||view.saving||view!==active.current) return;
     view.saving=true;setStatus(t.saving);
@@ -91,6 +105,12 @@ export function App() {
   return <main>
     <header><strong>WorkPDF</strong><span title={view?.name}>{view?.name}</span>
       {view&&view.saved!==view.revision&&<small>{t.dirty}</small>}
+      {view&&'mentalokWeb' in window&&<>
+        <button onMouseDown={e=>e.preventDefault()} onClick={()=>void share(page,page,true).catch(()=>setStatus(t.error))}>AI · {page}</button>
+        <details key={view.name+view.pages}><summary>AI · 1–{view.pages}</summary><form onSubmit={e=>{
+          e.preventDefault();const data=new FormData(e.currentTarget);void share(Number(data.get('from')),Number(data.get('to'))).catch(()=>setStatus(t.error));
+        }}>{['from','to'].map(key=><input key={key} aria-label={key} name={key} type="number" min={1} max={view.pages} defaultValue={key==='from'?1:view.pages} required/>)}<button>AI</button></form></details>
+      </>}
       {view&&<button disabled={view.saving} onClick={save}>{t.copy}</button>}
       <button className="primary" disabled={view?.saving} onClick={()=>void pick().catch(e=>{if(e?.message!=='cancelled')setStatus(t.error);})}>{t.open}</button>
       <input hidden type="file" accept=".pdf,application/pdf" ref={picker} onChange={event=>{

@@ -22,7 +22,7 @@ const repository = `jefflee1990710/mentalok-work-app-${app}`;
 if (!Object.hasOwn(descriptions, app) || process.env.GITHUB_REPOSITORY !== repository ||
     process.env.GITHUB_REF_NAME !== tag || pkg.version !== manifest.version ||
     pkg.name !== `mentalok-work${app}` || manifest.runtime.type !== 'web' ||
-    !manifest.permissions.every(p => ['files', 'system', 'workflow', 'agent.tools'].includes(p)) ||
+    !manifest.permissions.every(p => ['files', 'system', 'workflow', 'agent.tools', 'agent.draft', 'agent.message', 'agent.request'].includes(p)) ||
     !['icon.png', 'dist/icon.png'].includes(manifest.icon)) throw Error('Invalid Web release');
 
 const name = 'app.mentalokapp';
@@ -42,7 +42,7 @@ assert.deepEqual(icon, readFileSync(manifest.icon === 'icon.png' ? 'icon.png' : 
 const digest = createHash('sha256').update(bytes).digest('hex');
 const payload = JSON.stringify({ schema: 1, repository, publisher: 'Mentalok', tag, manifest,
   description: descriptions[app], iconData: `data:image/png;base64,${icon.toString('base64')}`,
-  minCore: '1.0.42', minSdk: '0.7.0', os: 'any', cpu: 'any', asset: { name, digest, size: bytes.length }, runtimes: [] });
+  minCore: '1.0.42', minSdk: '0.10.0', os: 'any', cpu: 'any', asset: { name, digest, size: bytes.length }, runtimes: [] });
 const key = createPrivateKey(process.env.WORKAPP_SIGNING_KEY);
 assert.equal(key.asymmetricKeyType, 'ed25519');
 const signature = sign(null, Buffer.from(payload), key).toString('base64');

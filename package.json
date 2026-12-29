@@ -1,6 +1,6 @@
 {
   "name": "mentalok-workpdf",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
@@ -13,7 +13,7 @@
     "build": "vite build && mentalok-pack && mentalok-pack --validate"
   },
   "dependencies": {
-    "@mentalok.io/app-sdk": "0.7.0",
+    "@mentalok.io/app-sdk": "file:vendor/mentalok.io-app-sdk-0.10.0.tgz",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "5.4.624",
     "react": "^19.2.0",
