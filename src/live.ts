@@ -4,7 +4,8 @@ export type Selection={key:string;page:number;text:string;rects:Rect[]};
 export type Mark=Selection & {note:string;uid:string};
 export type Entry={title:string;page:number|null;depth:number};
 export interface View {
-  revision:number; saved:number; marks:Mark[]; saving:boolean;
+  writable?:boolean;revision:number; saved:number; marks:Mark[]; saving:boolean;
+  forms(op:string,page:number,args:Record<string,unknown>,valid:()=>boolean):Promise<unknown>;
   selection():Selection|null; changed():void; review():void;
   outline(offset:number):Promise<{items:Entry[];next:number|null}>;
   id:string; name:string; page:number; pages:number;
@@ -19,7 +20,7 @@ export async function execute(current:()=>View|null, op:string, args:Record<stri
   if (args.id!==id) throw Error('stale document');
   if (op==='pdf_selection') {
     const s=view.selection();
-    return {id,page:visible,revision,selection:s?.key??null,text:s?.text??''};
+    return {id,page:s?.page??visible,revision,selection:s?.key??null,text:s?.text??''};
   }
   if (op==='pdf_marks'||op==='pdf_outline') {
     const offset=args.offset??0;
@@ -30,10 +31,10 @@ export async function execute(current:()=>View|null, op:string, args:Record<stri
     return {id,...result};
   }
   if (op==='pdf_highlight'||op==='pdf_save_copy') {
-    if (view.saving||args.revision!==revision) throw Error('stale revision');
+    if (view.writable===false||view.saving||args.revision!==revision) throw Error('stale revision');
     if (op==='pdf_save_copy') {view.review();return {status:'awaiting user',revision};}
     const s=view.selection();
-    if (!s||s.key!==args.selection||s.page!==visible||args.page!==visible) throw Error('stale selection');
+    if (!s||s.key!==args.selection||args.page!==s.page) throw Error('stale selection');
     const note=args.note??'';
     if (typeof note!=='string'||note.length>500||view.marks.length>=500) throw Error('annotation limit');
     if (view.marks.some(m=>m.page===s.page&&m.key===s.key&&m.note===note)) throw Error('duplicate annotation');
@@ -44,6 +45,7 @@ export async function execute(current:()=>View|null, op:string, args:Record<stri
   }
   const page=args.page;
   if (typeof page!=='number'||!Number.isInteger(page)||page<1||page>pages) throw Error('invalid page');
+  if (['pdf_fields','pdf_fill'].includes(op)||(op==='pdf_jump'&&args.field!==undefined))return view.forms(op,page,args,()=>current()===view&&view.revision===revision);
   if (op==='pdf_jump') {
     view.jump(page);
     if (current()!==view || view.page!==page) throw Error('stale document');

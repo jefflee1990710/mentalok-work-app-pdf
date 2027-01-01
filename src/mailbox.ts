@@ -29,7 +29,7 @@ export function listen(view:View,current:()=>View|null) {
       const claim=await workflow.run({operation:'claim',input:{token,id}}) as {claimed?:boolean;token?:string;id?:string;until:number}|null;
       if (!live()||claim?.claimed!==true||claim.token!==token||claim.id!==id||!(claim.until>Date.now())) return;
       const selected=()=>live()&&claim.until>Date.now()?view:null;
-      const result=await execute(selected,op,args).catch(e=>({error:['invalid page','invalid offset','invalid query','stale document','stale selection','stale revision','annotation limit','duplicate annotation'].includes(e?.message)?e.message:'PDF read failed'}));
+      const result=await execute(selected,op,args).catch(e=>({error:['invalid position','invalid value','unknown field','invalid page','invalid offset','invalid query','stale document','stale selection','stale revision','annotation limit','duplicate annotation'].includes(e?.message)?e.message:'PDF read failed'}));
       if (selected()) await workflow.run({operation:'answer',input:{token,id,result}});
     } catch {lease=0;}
     finally {if (live()) timer=window.setTimeout(()=>void poll(turn),lease?250:2000);}

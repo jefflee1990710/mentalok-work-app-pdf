@@ -36,3 +36,16 @@ aside button { overflow-wrap:anywhere; flex-shrink:0 }
 .textLayer ::selection { background:#407af655; color:transparent }
 b { font-size:22px }
 p { color:var(--mentalok-text-muted); text-align:center }
+.reader {overflow-anchor:none;min-width:0}
+.widget {position:absolute;box-sizing:border-box;min-height:0;padding:0 2px;background:#e3efff;border:1px solid #6480a4;color:#152443;border-radius:2px;resize:none;font-family:sans-serif}
+.widget:focus,.xfaLayer [data-field]:focus {outline:2px solid #3855d8;outline-offset:1px}
+.widget:disabled {background:#eee}
+.fill-tools {display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex-basis:100%;border:0;margin:0;padding:4px 0;min-width:0}
+.fill-tools input {width:16ch}
+dialog {background:var(--mentalok-surface);color:var(--mentalok-text);border:1px solid var(--mentalok-border);border-radius:12px}
+dialog canvas {width:min(480px,80vw);touch-action:none;margin-bottom:12px;cursor:crosshair}
+article button.placed,article button.target,article button.placed:hover:enabled,article button.target:hover:enabled {position:absolute;padding:0;background:transparent;border:none;min-height:0;touch-action:none}
+article button.placed {cursor:move}
+article .placed canvas {background:transparent;box-shadow:none;width:100%;height:100%;pointer-events:none}
+article button.placed:is(:hover,[aria-pressed=true]) {outline:1px dashed #3855d8}
+article button.target {inset:0;width:100%;height:100%;cursor:crosshair;outline:2px dashed #3855d8}

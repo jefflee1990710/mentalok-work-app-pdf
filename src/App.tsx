@@ -7,7 +7,8 @@ import {getInfo} from '@mentalok.io/app-sdk/web';
 import {system} from '@mentalok.io/app-sdk/system';
 import {load,type DocumentView} from './document.js';
 import {listen} from './mailbox.js';
-import {Page} from './Page.js';
+import {FillTools} from './FillTools.js';
+import {Reader} from './Reader.js';
 import {Sidebar,type Panel} from './Sidebar.js';
 import {saveCopy} from './save.js';
 import {execute} from './live.js';
@@ -17,40 +18,72 @@ export function App() {
   const active=useRef<DocumentView|null>(null);
   const generation=useRef(0);
   const stopTools=useRef<()=>void>(()=>{});
+  const stopWatch=useRef<()=>void>(()=>{});
   const picker=useRef<HTMLInputElement>(null);
   const [status,setStatus]=useState('');
   const [page,setPage]=useState(1);
   const [zoom,setZoom]=useState(100);
   const [panel,setPanel]=useState<Panel>();
   const [,redraw]=useState(0);
+  const [tools,toggle]=useState(false);
   const [note,setNote]=useState('');
   const view=active.current;
   const open=useCallback(async(file:FileHandle|File)=>{
-    const token=++generation.current;
+    const start=generation.current;
     const previous=active.current;
     if (previous?.saving) throw Error('busy');
     if (previous&&previous.revision!==previous.saved) {
       const revision=previous.revision;
       const discard=await system.confirm(t.discard).catch(e=>e?.code==='SDK_UNAVAILABLE'&&window.confirm(t.discard));
-      if (!discard||token!==generation.current||previous.revision!==revision||previous.saving) throw Error('cancelled');
+      if (!discard||start!==generation.current||previous.revision!==revision||previous.saving) throw Error('cancelled');
     }
-    active.current=null;stopTools.current();
+    const token=++generation.current;
+    const revision=previous?.revision;
+    stopWatch.current();
     setStatus(t.loading);setNote('');setPanel(undefined);
-    void previous?.pdf.destroy().catch(()=>{});
-    void system.setUnsaved(false).catch(()=>{});
-    try {
-      const next=await load(file,setPage);
-      if (generation.current!==token) {await next.pdf.destroy();throw Error('stale');}
+    let timer:number,version=0,stop:(()=>void)|undefined;
+    stopWatch.current=()=>{clearTimeout(timer);stop?.();};
+    const clean=(doc:DocumentView)=>generation.current===token && active.current===doc && !doc.saving && doc.revision===doc.saved;
+    async function refresh(expected:number){
+      const old=active.current;
+      if (!old||old===previous||!clean(old)) return;
+      try {
+        const next=await load(file,setPage);
+        if (!clean(old)||expected!==version) {await next.pdf.destroy();return;}
+        next.page=Math.min(old.page,next.pages);
+        display(next);
+      } catch {
+        if(clean(old)&&expected===version)setStatus(t.error);
+      }
+    }
+    function display(next:DocumentView){
+      stopTools.current();
+      void active.current?.pdf.destroy().catch(()=>{});
       next.changed=()=>{
         if (active.current!==next) return;
         redraw(n=>n+1);setStatus('');
         void system.setUnsaved(next.saved!==next.revision).catch(()=>{});
       };
+      next.report=setStatus;toggle(false);
       next.review=()=>setStatus(t.review);
-      active.current=next;setPage(1);setZoom(100);setStatus('');
+      active.current=next;redraw(n=>n+1);setPage(next.page);setStatus('');
       if (!import.meta.env.DEV) stopTools.current=listen(next,()=>active.current);
+    }
+    try {
+      if (!(file instanceof File)) {
+        stop=await files.watch(file,()=>{
+          clearTimeout(timer);
+          const expected=++version;
+          timer=window.setTimeout(()=>void refresh(expected),450);
+        }).catch(()=>undefined);
+        if (generation.current!==token) {stop?.();throw Error('stale');}
+      }
+      const next=await load(file,setPage);
+      if (generation.current!==token||previous?.saving||previous?.revision!==revision) {await next.pdf.destroy();throw Error('stale');}
+      display(next);setZoom(100);
+      void system.setUnsaved(false).catch(()=>{});
     } catch (error) {
-      if (generation.current===token) setStatus(t.error);
+      if (generation.current===token) {stopWatch.current();setStatus(t.error);}
       throw error;
     }
   },[]);
@@ -61,7 +94,7 @@ export function App() {
       if (doc&&doc.saved!==doc.revision) {event.preventDefault();event.returnValue=true;}
     }
     window.addEventListener('beforeunload',protect);
-    return ()=>{window.removeEventListener('beforeunload',protect);unsubscribe();stopTools.current();generation.current++;void active.current?.pdf.destroy();};
+    return ()=>{window.removeEventListener('beforeunload',protect);unsubscribe();stopWatch.current();stopTools.current();generation.current++;void active.current?.pdf.destroy();};
   },[open]);
   async function pick(){
     try {await getInfo();} catch(e){
@@ -71,7 +104,11 @@ export function App() {
     }
     const file=await files.pickOpen();
     if (!file) return;
-    try {await open(file);} finally {await files.close(file);}
+    try {
+      await open(file);
+      const stop=stopWatch.current;
+      stopWatch.current=()=>{stop();void files.close(file).catch(()=>{});};
+    } catch(error){await files.close(file);throw error;}
   }
   async function share(from:number,to:number,selected=false){
     if(!view||!Number.isInteger(from)||!Number.isInteger(to)||from<1||to>view.pages||to<from)return setStatus(t.error);
@@ -92,13 +129,13 @@ export function App() {
     try {
       if (await saveCopy(view,()=>active.current)) view.saved=view.revision;
       view.changed();
-    } catch {setStatus(t.saveError);}
+    } catch (e){setStatus(e instanceof Error&&e.message==='form changed'?t.verify:t.saveError);}
     finally {view.saving=false;redraw(n=>n+1);}
   }
   function highlight(){
     const selection=view?.selection();
     if (!view||!selection) {setStatus(t.select);return;}
-    void execute(()=>active.current,'pdf_highlight',{id:view.id,page,revision:view.revision,selection:selection.key,note}).then(()=>{
+    void execute(()=>active.current,'pdf_highlight',{id:view.id,page:selection.page,revision:view.revision,selection:selection.key,note}).then(()=>{
       setNote('');window.getSelection()?.removeAllRanges();setPanel('notes');
     }).catch(()=>setStatus(t.select));
   }
@@ -127,15 +164,16 @@ export function App() {
       <button aria-label={t.next} disabled={page>=view.pages} onClick={()=>view.jump(page+1)}>›</button>
       <button aria-label={t.out} disabled={zoom<=50} onClick={()=>setZoom(zoom-25)}>−</button>{zoom}%
       <button aria-label={t.in} disabled={zoom>=300} onClick={()=>setZoom(zoom+25)}>+</button>
+      {view.pdf.isPureXfa||!view.writable?<span>{view.pdf.isPureXfa?'XFA': 'PDF'}{!view.writable&&` · ${t.readOnly}`}</span>:<>
       <input className="note" maxLength={500} disabled={view.saving} aria-label={t.add} placeholder={t.add} value={note} onChange={e=>setNote(e.target.value)}/>
       <button disabled={view.saving} onMouseDown={event=>event.preventDefault()} onClick={highlight}>{t.highlight}</button>
+      <button disabled={view.saving||!view.writable} aria-pressed={tools} onClick={()=>{view.stamp=undefined;toggle(!tools);}}>{t.fill}</button>
+      {tools&&<FillTools key={view.id} view={view}/>}</>}
     </nav>}
     {status&&<p role="status">{status} {status===t.review&&<button onClick={()=>setStatus('')}>{t.cancel}</button>}</p>}
     <div className="workspace">
       {view&&panel&&<Sidebar key={view.id+panel} view={view} panel={panel}/>}
-      <section key={`${view?.id}-${page}-${zoom}`}>
-        {view?<Page view={view} page={page} zoom={zoom/100}/>:!status&&<div className="welcome"><b>{t.read}</b><p>{t.intro}</p></div>}
-      </section>
+      {view?<Reader key={view.id} view={view} zoom={zoom/100} show={setPage}/>:!status&&<section><div className="welcome"><b>{t.read}</b><p>{t.intro}</p></div></section>}
     </div>
   </main>;
 }

@@ -2,12 +2,14 @@
 import {files} from '@mentalok.io/app-sdk/files';
 import {getInfo} from '@mentalok.io/app-sdk/web';
 import type {DocumentView} from './document.js';
+import {verified} from './forms.js';
 import {annotate} from './export.js';
 export async function saveCopy(view:DocumentView,current:()=>DocumentView|null) {
   const revision=view.revision;
   const valid=()=>view===current()&&revision===view.revision;
   const name=view.name.replace(/\.pdf$/i,'')+'-copy.pdf';
-  const bytes=await annotate(await view.pdf.getData(),view.marks);
+  const source=view.edited.size?await view.pdf.saveDocument():await view.pdf.getData();
+  const bytes=await verified(view,await annotate(source,view.marks,view.placed));
   if (!valid()) throw Error('stale');
   try {await getInfo();} catch(e) {
     if ((e as {code?:string}).code!=='SDK_UNAVAILABLE'||!valid()) throw e;

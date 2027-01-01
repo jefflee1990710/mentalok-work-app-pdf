@@ -1,1 +1,1 @@
-{"toolContext":"active-view","operations":["register","leave","claim","answer","pdf_state","pdf_text","pdf_search","pdf_jump","pdf_result","pdf_selection","pdf_highlight","pdf_marks","pdf_outline","pdf_save_copy"]}
+{"toolContext": "active-view", "operations": ["register", "leave", "claim", "answer", "pdf_state", "pdf_text", "pdf_search", "pdf_jump", "pdf_result", "pdf_selection", "pdf_highlight", "pdf_marks", "pdf_outline", "pdf_save_copy", "pdf_fields", "pdf_fill"]}

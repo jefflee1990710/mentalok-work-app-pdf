@@ -9,6 +9,7 @@ export type Panel='pages'|'outline'|'notes';
 export function Sidebar({view,panel}:{view:DocumentView;panel:Panel}) {
   const size=panel==='pages'?6:20;
   const [offset,setOffset]=useState(panel==='pages'?Math.floor((view.page-1)/size)*size:0);
+  useEffect(()=>{if(panel==='pages')setOffset(Math.floor((view.page-1)/size)*size);},[panel,view.page,size]);
   const [outline,setOutline]=useState<{items:Entry[];next:number|null}>();
   useEffect(()=>{
     if (panel!=='outline') return;

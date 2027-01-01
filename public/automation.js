@@ -46,13 +46,26 @@ function run({operation,input,state,runId}) {
     if (next.response?.id && next.response.id===input.ticket) return send(next.response.output);
     return error(request && request.id===input.ticket?'pending':'expired');
   }
-  if (!['pdf_state','pdf_text','pdf_search','pdf_jump','pdf_selection','pdf_highlight','pdf_marks','pdf_outline','pdf_save_copy'].includes(operation)) return error('unknown operation');
+  if (!['pdf_fields','pdf_fill','pdf_state','pdf_text','pdf_search','pdf_jump','pdf_selection','pdf_highlight','pdf_marks','pdf_outline','pdf_save_copy'].includes(operation)) return error('unknown operation');
   if (next.response?.id===runId) return send(next.response.output);
   if (request && request.id!==runId) return error('busy');
   if (!request) {
     const {page,offset,query}=input;
-    if (['pdf_text','pdf_search','pdf_jump','pdf_highlight'].includes(operation) && (!Number.isSafeInteger(page)||page<1)) return error('invalid page');
+    if (['pdf_fields','pdf_fill','pdf_text','pdf_search','pdf_jump','pdf_highlight'].includes(operation) && (!Number.isSafeInteger(page)||page<1)) return error('invalid page');
     const edit={};
+    if(operation==='pdf_fill'||(operation==='pdf_jump'&&input.field!==undefined)){
+      if(typeof input.field!=='string'||!input.field||input.field.length>128)return error('unknown field');
+      edit.field=input.field;
+      if(operation==='pdf_fill'){
+        if(!Number.isSafeInteger(input.revision)||input.revision<0)return error('invalid revision');
+        if([input.value,input.expected].some(v=>typeof v!=='string'||v.length>1000))return error('invalid value');
+        if(input.field==='+'){
+          if(!Number.isFinite(input.x)||!Number.isFinite(input.y))return error('invalid position');
+          edit.x=input.x;edit.y=input.y;
+        }
+        edit.revision=input.revision;edit.expected=input.expected;edit.value=input.value;
+      }
+    }
     if (operation==='pdf_highlight'||operation==='pdf_save_copy') {
       if (!Number.isSafeInteger(input.revision)||input.revision<0) return error('invalid revision');
       edit.revision=input.revision;
