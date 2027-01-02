@@ -12,9 +12,15 @@ import {Reader} from './Reader.js';
 import {Sidebar,type Panel} from './Sidebar.js';
 import {saveCopy} from './save.js';
 import {execute} from './live.js';
+import {Icon} from './Icon.js';
 import {t} from './labels.js';
 
+type Tab={doc:DocumentView;zoom:number;note:string};
+const dirty=({doc}:Tab)=>doc.saved!==doc.revision;
+
 export function App() {
+  const tabs=useRef<Tab[]>([]);
+  const watched=useRef<Tab|null>(null);
   const active=useRef<DocumentView|null>(null);
   const generation=useRef(0);
   const stopTools=useRef<()=>void>(()=>{});
@@ -22,79 +28,92 @@ export function App() {
   const picker=useRef<HTMLInputElement>(null);
   const [status,setStatus]=useState('');
   const [page,setPage]=useState(1);
-  const [zoom,setZoom]=useState(100);
   const [panel,setPanel]=useState<Panel>();
   const [,redraw]=useState(0);
   const [tools,toggle]=useState(false);
-  const [note,setNote]=useState('');
   const view=active.current;
+  const current=tabs.current.find(tab=>tab.doc===view);
+  const {zoom=100,note=''}=current??{};
+  function setZoom(value:number){if(current){current.zoom=value;redraw(n=>n+1);}}
+  function setNote(value:string){if(current){current.note=value;redraw(n=>n+1);}}
+  const update=useCallback(()=>{
+    redraw(n=>n+1);
+    void system.setUnsaved(tabs.current.some(dirty)).catch(()=>{});
+  },[]);
+  const display=useCallback((doc:DocumentView|null)=>{
+    stopTools.current();
+    active.current=doc;
+    setPanel(undefined);toggle(false);setStatus('');setPage(doc?.page??1);
+    if(doc){
+      doc.stamp=undefined;
+      doc.changed=()=>{if(active.current===doc)setStatus('');update();};
+      doc.report=message=>{if(active.current===doc)setStatus(message);};
+      doc.review=()=>doc.report(t.review);
+      if(!import.meta.env.DEV)stopTools.current=listen(doc,()=>active.current);
+    }
+    update();
+  },[update]);
+  async function close(tab:Tab){
+    const {doc}=tab,revision=doc.revision;
+    if(dirty(tab)&&!await system.confirm(t.discard).catch(e=>e?.code==='SDK_UNAVAILABLE'&&window.confirm(t.discard)))return;
+    const index=tabs.current.indexOf(tab);
+    if(index<0||tab.doc!==doc||doc.saving||doc.revision!==revision)return;
+    if(watched.current===tab){stopWatch.current();stopWatch.current=()=>{};watched.current=null;}
+    tabs.current.splice(index,1);
+    if(doc===active.current)display((tabs.current[index]??tabs.current[index-1])?.doc??null);
+    else update();
+    void doc.pdf.destroy().catch(()=>{});
+  }
   const open=useCallback(async(file:FileHandle|File)=>{
-    const start=generation.current;
-    const previous=active.current;
-    if (previous?.saving) throw Error('busy');
-    if (previous&&previous.revision!==previous.saved) {
-      const revision=previous.revision;
-      const discard=await system.confirm(t.discard).catch(e=>e?.code==='SDK_UNAVAILABLE'&&window.confirm(t.discard));
-      if (!discard||start!==generation.current||previous.revision!==revision||previous.saving) throw Error('cancelled');
-    }
+    if(active.current?.saving)throw Error('busy');
     const token=++generation.current;
-    const revision=previous?.revision;
-    stopWatch.current();
-    setStatus(t.loading);setNote('');setPanel(undefined);
-    let timer:number,version=0,stop:(()=>void)|undefined;
-    stopWatch.current=()=>{clearTimeout(timer);stop?.();};
-    const clean=(doc:DocumentView)=>generation.current===token && active.current===doc && !doc.saving && doc.revision===doc.saved;
+    setStatus(t.loading);
+    let timer:number|undefined,version=0,stop:(()=>void)|undefined;
+    let tab:Tab|undefined;
+    const clean=(old:DocumentView)=>watched.current===tab && tab?.doc===old && active.current===old && !old.saving;
     async function refresh(expected:number){
-      const old=active.current;
-      if (!old||old===previous||!clean(old)) return;
+      const old=tab?.doc;
+      if(!tab||!old||!clean(old))return;
       try {
+        const revision=old.revision;
+        if(dirty(tab) && !await system.confirm(t.discard).catch(()=>false))return;
+        if(!clean(old)||revision!==old.revision||expected!==version)return;
         const next=await load(file,setPage);
-        if (!clean(old)||expected!==version) {await next.pdf.destroy();return;}
+        if(!clean(old)||revision!==old.revision||expected!==version){await next.pdf.destroy();return;}
         next.page=Math.min(old.page,next.pages);
-        display(next);
-      } catch {
-        if(clean(old)&&expected===version)setStatus(t.error);
-      }
-    }
-    function display(next:DocumentView){
-      stopTools.current();
-      void active.current?.pdf.destroy().catch(()=>{});
-      next.changed=()=>{
-        if (active.current!==next) return;
-        redraw(n=>n+1);setStatus('');
-        void system.setUnsaved(next.saved!==next.revision).catch(()=>{});
-      };
-      next.report=setStatus;toggle(false);
-      next.review=()=>setStatus(t.review);
-      active.current=next;redraw(n=>n+1);setPage(next.page);setStatus('');
-      if (!import.meta.env.DEV) stopTools.current=listen(next,()=>active.current);
+        tab.doc=next;display(next);
+        void old.pdf.destroy().catch(()=>{});
+      }catch{if(clean(old)&&expected===version)setStatus(t.error);}
     }
     try {
-      if (!(file instanceof File)) {
-        stop=await files.watch(file,()=>{
-          clearTimeout(timer);
-          const expected=++version;
-          timer=window.setTimeout(()=>void refresh(expected),450);
-        }).catch(()=>undefined);
-        if (generation.current!==token) {stop?.();throw Error('stale');}
-      }
-      const next=await load(file,setPage);
-      if (generation.current!==token||previous?.saving||previous?.revision!==revision) {await next.pdf.destroy();throw Error('stale');}
-      display(next);setZoom(100);
-      void system.setUnsaved(false).catch(()=>{});
-    } catch (error) {
-      if (generation.current===token) {stopWatch.current();setStatus(t.error);}
+      if(!(file instanceof File))stop=await files.watch(file,()=>{
+        clearTimeout(timer);
+        const expected=++version;
+        timer=window.setTimeout(()=>void refresh(expected),450);
+      }).catch(()=>undefined);
+      const doc=await load(file,setPage);
+      if(generation.current!==token||active.current?.saving){await doc.pdf.destroy();throw Error('stale');}
+      // The host revokes the previous workspace read handle after acknowledgement.
+      stopWatch.current();
+      stopWatch.current=()=>{
+        clearTimeout(timer);stop?.();
+        if(!(file instanceof File))void files.close(file).catch(()=>{});
+      };
+      tab={doc,zoom:100,note:''};
+      watched.current=tab;tabs.current.push(tab);display(doc);
+    }catch(error){
+      clearTimeout(timer);stop?.();
+      if(generation.current===token)setStatus(t.error);
       throw error;
     }
-  },[]);
+  },[display]);
   useEffect(()=>{
     const unsubscribe=files.onOpen(open);
     function protect(event:BeforeUnloadEvent){
-      const doc=active.current;
-      if (doc&&doc.saved!==doc.revision) {event.preventDefault();event.returnValue=true;}
+      if (tabs.current.some(dirty)) {event.preventDefault();event.returnValue=true;}
     }
     window.addEventListener('beforeunload',protect);
-    return ()=>{window.removeEventListener('beforeunload',protect);unsubscribe();stopWatch.current();stopTools.current();generation.current++;void active.current?.pdf.destroy();};
+    return ()=>{window.removeEventListener('beforeunload',protect);unsubscribe();stopWatch.current();stopTools.current();generation.current++;for(const tab of tabs.current)void tab.doc.pdf.destroy();};
   },[open]);
   async function pick(){
     try {await getInfo();} catch(e){
@@ -106,8 +125,6 @@ export function App() {
     if (!file) return;
     try {
       await open(file);
-      const stop=stopWatch.current;
-      stopWatch.current=()=>{stop();void files.close(file).catch(()=>{});};
     } catch(error){await files.close(file);throw error;}
   }
   async function share(from:number,to:number,selected=false){
@@ -140,34 +157,42 @@ export function App() {
     }).catch(()=>setStatus(t.select));
   }
   return <main>
-    <header><strong>WorkPDF</strong><span title={view?.name}>{view?.name}</span>
+    <header><strong>WorkPDF</strong><span/>
       {view&&view.saved!==view.revision&&<small>{t.dirty}</small>}
       {view&&'mentalokWeb' in window&&<>
-        <button onMouseDown={e=>e.preventDefault()} onClick={()=>void share(page,page,true).catch(()=>setStatus(t.error))}>AI · {page}</button>
-        <details key={view.name+view.pages}><summary>AI · 1–{view.pages}</summary><form onSubmit={e=>{
+        <button onMouseDown={e=>e.preventDefault()} onClick={()=>void share(page,page,true).catch(()=>setStatus(t.error))} title={`AI · ${t.page} ${page}`} aria-label={`AI · ${t.page} ${page}`}><Icon name="ai"/></button>
+        <details key={view.id}><summary title={`AI · ${t.page} 1–${view.pages}`} aria-label={`AI · ${t.page} 1–${view.pages}`}><Icon name="range"/></summary><form onSubmit={e=>{
           e.preventDefault();const data=new FormData(e.currentTarget);void share(Number(data.get('from')),Number(data.get('to'))).catch(()=>setStatus(t.error));
-        }}>{['from','to'].map(key=><input key={key} aria-label={key} name={key} type="number" min={1} max={view.pages} defaultValue={key==='from'?1:view.pages} required/>)}<button>AI</button></form></details>
+        }}>{['from','to'].map(key=><input key={key} aria-label={key} name={key} type="number" min={1} max={view.pages} defaultValue={key==='from'?1:view.pages} required/>)}<button title={`AI · ${t.page}`} aria-label={`AI · ${t.page}`}><Icon name="send"/></button></form></details>
       </>}
-      {view&&<button disabled={view.saving} onClick={save}>{t.copy}</button>}
-      <button className="primary" disabled={view?.saving} onClick={()=>void pick().catch(e=>{if(e?.message!=='cancelled')setStatus(t.error);})}>{t.open}</button>
+      {view&&<button disabled={view.saving} onClick={save} title={t.copy} aria-label={t.copy}><Icon name="copy"/></button>}
+      <button className="primary" disabled={view?.saving} onClick={()=>void pick().catch(e=>{if(e?.message!=='cancelled')setStatus(t.error);})} title={t.open} aria-label={t.open}><Icon name="open"/></button>
       <input hidden type="file" accept=".pdf,application/pdf" ref={picker} onChange={event=>{
         const file=event.target.files?.[0]; event.target.value='';
         if (file) void open(file).catch(()=>{});
       }}/>
     </header>
+    {view&&<div className="documents">
+      {tabs.current.map(tab=><div key={tab.doc.id}>
+        <button aria-pressed={view===tab.doc} title={tab.doc.name} disabled={view.saving}
+          ref={el=>{if(el&&tab.doc===view)el.scrollIntoView({block:'nearest',inline:'nearest'});}}
+          onClick={()=>{if(view!==tab.doc)display(tab.doc);}}>{tab.doc.name}{dirty(tab)?' •':''}</button>
+        <button className="close" aria-label={`${t.close} ${tab.doc.name}`} disabled={tab.doc.saving} onClick={()=>void close(tab)}>×</button>
+      </div>)}
+    </div>}
     {view&&<nav>
-      {(['pages','outline','notes'] as const).map(key=><button key={key} aria-pressed={panel===key} onClick={()=>setPanel(panel===key?undefined:key)}>{t[key]}</button>)}
-      <button aria-label={t.prev} disabled={page<=1} onClick={()=>view.jump(page-1)}>‹</button>
+      {(['pages','outline','notes'] as const).map(key=><button key={key} aria-label={t[key]} title={t[key]} aria-pressed={panel===key} onClick={()=>setPanel(panel===key?undefined:key)}><Icon name={key}/></button>)}
+      <button aria-label={t.prev} title={t.prev} disabled={page<=1} onClick={()=>view.jump(page-1)}><Icon name="previous"/></button>
       <form key={page} onSubmit={event=>{event.preventDefault();view.jump(Number(new FormData(event.currentTarget).get('page')));}}>
         <input aria-label={t.page} name="page" required type="number" min="1" max={view.pages} defaultValue={page}/> / {view.pages}
       </form>
-      <button aria-label={t.next} disabled={page>=view.pages} onClick={()=>view.jump(page+1)}>›</button>
-      <button aria-label={t.out} disabled={zoom<=50} onClick={()=>setZoom(zoom-25)}>−</button>{zoom}%
-      <button aria-label={t.in} disabled={zoom>=300} onClick={()=>setZoom(zoom+25)}>+</button>
+      <button disabled={page>=view.pages} onClick={()=>view.jump(page+1)} title={t.next} aria-label={t.next}><Icon name="next"/></button>
+      <button disabled={zoom<=50} onClick={()=>setZoom(zoom-25)} title={t.out} aria-label={t.out}><Icon name="out"/></button>{zoom}%
+      <button disabled={zoom>=300} onClick={()=>setZoom(zoom+25)} title={t.in} aria-label={t.in}><Icon name="in"/></button>
       {view.pdf.isPureXfa||!view.writable?<span>{view.pdf.isPureXfa?'XFA': 'PDF'}{!view.writable&&` · ${t.readOnly}`}</span>:<>
       <input className="note" maxLength={500} disabled={view.saving} aria-label={t.add} placeholder={t.add} value={note} onChange={e=>setNote(e.target.value)}/>
-      <button disabled={view.saving} onMouseDown={event=>event.preventDefault()} onClick={highlight}>{t.highlight}</button>
-      <button disabled={view.saving||!view.writable} aria-pressed={tools} onClick={()=>{view.stamp=undefined;toggle(!tools);}}>{t.fill}</button>
+      <button disabled={view.saving} onMouseDown={event=>event.preventDefault()} onClick={highlight} title={t.highlight} aria-label={t.highlight}><Icon name="highlight"/></button>
+      <button disabled={view.saving||!view.writable} aria-pressed={tools} onClick={()=>{view.stamp=undefined;toggle(!tools);}} title={t.fill} aria-label={t.fill}><Icon name="fill"/></button>
       {tools&&<FillTools key={view.id} view={view}/>}</>}
     </nav>}
     {status&&<p role="status">{status} {status===t.review&&<button onClick={()=>setStatus('')}>{t.cancel}</button>}</p>}

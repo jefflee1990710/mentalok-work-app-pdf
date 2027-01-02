@@ -1,3 +1,4 @@
+import {Icon} from './Icon.js';
 'use client';
 /** @module workpdf/fill-tools — signatures are placed only by the local user. */
 import {useRef,useState} from 'react';
@@ -27,16 +28,16 @@ export function FillTools({view}:{view:DocumentView}){
   const selected=view.placed.find(p=>p.id===view.selected);
   return <fieldset disabled={view.saving} className="fill-tools">
     <input aria-label={t.text} placeholder={t.text} value={text} maxLength={240} onChange={e=>set(e.target.value)}/>
-    <button disabled={!text.trim()} onClick={()=>{try{choose(textStamp(text));}catch{fail(true);}}}>{t.text}</button>
-    {['✓','✕'].map(c=><button key={c} onClick={()=>choose(textStamp(c))}>{c}</button>)}
-    <button onClick={()=>choose(textStamp(new Date().toLocaleDateString()))}>{t.date}</button>
-    <button onClick={()=>{clear();dialog.current!.showModal();}}>{t.draw}</button>
-    <button onClick={()=>file.current?.click()}>{t.image}</button>
+    <button disabled={!text.trim()} onClick={()=>{try{choose(textStamp(text));}catch{fail(true);}}} title={t.text} aria-label={t.text}><Icon name="text"/></button>
+    {['✓','✕'].map(c=><button key={c} onClick={()=>choose(textStamp(c))} title={c} aria-label={c}><Icon name={c==='✓'?'check':'cancel'}/></button>)}
+    <button onClick={()=>choose(textStamp(new Date().toLocaleDateString()))} title={t.date} aria-label={t.date}><Icon name="date"/></button>
+    <button onClick={()=>{clear();dialog.current!.showModal();}} title={t.draw} aria-label={t.draw}><Icon name="draw"/></button>
+    <button onClick={()=>file.current?.click()} title={t.image} aria-label={t.image}><Icon name="image"/></button>
     <input hidden ref={file} type="file" accept="image/png,image/jpeg" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void upload(f);}}/>
-    <button disabled={!view.undo.length} onClick={()=>history(view,false)}>{t.undo}</button>
-    <button disabled={!view.redo.length} onClick={()=>history(view,true)}>{t.redo}</button>
-    {selected&&<button onClick={()=>change(view,view.placed.filter(p=>p!==selected))}>{t.remove}</button>}
-    {view.stamp&&<><span role="status">{t.place}</span><button onClick={()=>choose()}>{t.cancel}</button></>}
+    <button disabled={!view.undo.length} onClick={()=>history(view,false)} title={t.undo} aria-label={t.undo}><Icon name="undo"/></button>
+    <button disabled={!view.redo.length} onClick={()=>history(view,true)} title={t.redo} aria-label={t.redo}><Icon name="redo"/></button>
+    {selected&&<button onClick={()=>change(view,view.placed.filter(p=>p!==selected))} title={t.remove} aria-label={t.remove}><Icon name="remove"/></button>}
+    {view.stamp&&<><span role="status">{t.place}</span><button onClick={()=>choose()} title={t.cancel} aria-label={t.cancel}><Icon name="cancel"/></button></>}
     {error&&<span role="alert">{t.invalid}</span>}
     <dialog ref={dialog} aria-label={t.draw}>
       <canvas ref={pad} width={960} height={360} aria-label={t.draw} onPointerDown={e=>{

@@ -31,6 +31,9 @@ try {
   assert.equal(await form.locator('input').inputValue(),'Ada');
   assert.equal(await form.locator('input').isEditable(),false);
   await page.getByText('XFA · 唯讀').waitFor();
+  const toolbar = page.locator('header button, header summary, nav > button, .fill-tools > button');
+  const checkIcons = async () => assert.deepEqual(await toolbar.evaluateAll(items => items.filter(el => el.textContent.trim() || !el.querySelector('svg') || !el.title || el.title !== el.getAttribute('aria-label')).map(el => el.outerHTML)), []);
+  await checkIcons();
   const width=(await form.boundingBox()).width;
   await page.getByRole('button',{name:'放大'}).click();
   await form.getByText('WorkPDF XFA sample').waitFor();
@@ -57,9 +60,12 @@ try {
   const run=vm.runInNewContext(readFileSync('dist/automation.js','utf8')+';run');
   let state=null;
   function call(operation,input,runId) {const r=run({operation,input,state,runId});state=r.state;return r.output;}
+  let unsaved=false,confirmations=0;
   let saved=null,picks=0,source=buffer,version=1;
   await page.exposeFunction('dispatch',(method,args)=>{
-    if(method==='system.setUnsaved'||method==='files.close'||method==='files.commitWrite')return true;
+    if(method==='system.setUnsaved'){unsaved=args.unsaved;return true;}
+    if(method==='system.confirm'){confirmations++;return false;}
+    if(method==='files.close'||method==='files.commitWrite')return true;
     if(method==='files.pickSave'){picks++;return {handle:'copy',name:'host-copy.pdf'};}
     if(method==='files.beginWrite')return 'copy-session';
     if(method==='files.writeChunk'){saved=Buffer.from(args.data,'base64');return true;}
@@ -110,6 +116,16 @@ try {
   await page.locator('article mark').first().waitFor();
   assert.equal((await request('pdf_highlight',edit)).error,'stale revision');
   assert.equal((await request('pdf_marks',{token})).items[0].note,'筆記');
+  await page.evaluate(()=>window.openPDF({handle:'preview',name:'preview.pdf'}));
+  await until(()=>state.views[0]?.token&&state.views[0].token!==token);
+  assert.equal(unsaved,true);
+  assert.equal(confirmations,0);
+  await page.locator('.documents button.close').first().click();
+  await until(()=>confirmations===1);
+  assert.equal(await page.locator('.documents button.close').count(),2);
+  await page.locator('.documents button.close').last().click();
+  await until(()=>state.views[0]?.token===token);
+  assert.equal((await request('pdf_state')).unsaved,true);
   assert.equal((await request('pdf_save_copy',{token,revision:1})).status,'awaiting user');
   assert.equal(picks,0);
   await page.getByRole('button',{name:'另存副本'}).click();
@@ -123,6 +139,15 @@ try {
   await until(()=>state.views.length===1&&state.views[0].token!==token);
   assert.equal((await request('pdf_jump',{token,page:2})).error,'stale');
   assert.equal((await request('pdf_state')).page,1);
+  const tabs=page.locator('.documents button[aria-pressed]');
+  assert.equal(await tabs.count(),2);
+  await tabs.first().click();
+  await until(()=>state.views[0]?.token===token);
+  assert.equal((await request('pdf_state')).page,2);
+  assert.equal((await request('pdf_marks',{token})).items[0].note,'筆記');
+  await page.locator('.documents button.close').first().click();
+  await until(()=>state.views[0]?.token&&state.views[0].token!==token);
+  assert.equal(await tabs.count(),1);
   const before=(await request('pdf_state')).token;
   await request('pdf_jump',{token:before,page:2});
   await producer.setContent('<p style="page-break-after:always">New</p><p>Updated PDF</p>');
@@ -169,6 +194,7 @@ try {
   const placed=await request('pdf_fill',add);assert.equal(placed.value,add.value);
   assert.equal((await request('pdf_fields',{...a,offset:5})).items.at(-1).value,add.value);
   await page.getByRole('button',{name:'填寫與簽名'}).click();
+  await checkIcons();
   await page.getByRole('button',{name:'手寫簽名'}).click();
   const pad=await page.locator('dialog canvas').boundingBox();await page.mouse.move(pad.x+10,pad.y+15);await page.mouse.down();await page.mouse.move(pad.x+170,pad.y+80);await page.mouse.up();
   await page.getByRole('button',{name:'使用簽名'}).click();
@@ -183,6 +209,17 @@ try {
   await page.locator('.placed').nth(2).waitFor();
   saved=null;await page.getByRole('button',{name:'另存副本'}).click();await until(()=>!!saved);
   assert.ok((await PDFDocument.load(saved)).getPage(0).node.Resources().lookup(PDFName.of('XObject')).keys().length>=3);
+  const dirtyState=await request('pdf_state');
+  const dirtyFields=await request('pdf_fields',{token:dirtyState.token,page:1});
+  const dirtyName=dirtyFields.items.find(field=>field.name==='Name');
+  assert.equal((await request('pdf_fill',{token:dirtyState.token,page:1,field:dirtyName.id,revision:dirtyState.revision,expected:dirtyName.value,value:'Cara'})).revision,dirtyState.revision+1);
+  assert.equal((await request('pdf_state')).unsaved,true);
+  const rewritten=await PDFDocument.load(source);rewritten.getForm().getTextField('Name').setText('Bea');
+  source=Buffer.from(await rewritten.save());version++;
+  await until(()=>confirmations===2);
+  assert.equal((await request('pdf_state')).token,dirtyState.token);
+  assert.equal((await request('pdf_fields',{token:dirtyState.token,page:1})).items.find(field=>field.name==='Name').value,'Cara');
+  assert.equal((await request('pdf_state')).unsaved,true);
   const dynamic=await PDFDocument.create();dynamic.addPage();
   const template=xml.slice(xml.indexOf('<template'),xml.indexOf('</template>')+11);
   const packets=['preamble',xml.slice(0,xml.indexOf('<template')),'template',template,'datasets','<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form><name>Ada</name></form></xfa:data></xfa:datasets>','postamble','</xdp:xdp>'];
